@@ -1,58 +1,59 @@
 // Honorarios de Miguel Hinojosa (TABLA_HONORARIOS_MIGUEL_HINOJOSA_2.pdf) y sección de Facturación.
 //
-// Con valoración: se aplica el % del tramo a la valoración, sin bajar del mínimo ni pasar del máximo
-// del tramo, y se suma el plus de 6,50 € (desplazamiento y fotos). Hasta 300 € es fijo (24 €).
-// Sin valoración (estudios): el total máximo de la tabla según el riesgo.
-// Más de 6.000 €: «Consultar», la minuta se pone a mano.
+// Con valoración: el % del tramo sobre la valoración de daños; si no llega al mínimo del tramo,
+// el mínimo. Hasta 300 € es fijo (24 €). Sin valoración: el mínimo (24 €).
+// Solo si la inspección es «Visita presencial» se suman 6,50 € (desplazamiento y fotos);
+// en video peritación o contacto, no.
+// Más de 6.000 €: «Consultar», el honorario se pone a mano (y se suma el plus si es presencial).
 // A la base se le suma el IVA (21 %) y se le resta el IRPF (15 %).
 //
 //   s.minuta = { valoracion, concepto, base, iva, irpf, total, fecha, manual,
 //                facturado: "AAAA-MM-DD" | null, factura: "nº", cobrado: "AAAA-MM-DD" | null }
 const Honorarios = (() => {
   const PLUS = 6.5, IVA = 0.21, IRPF = 0.15;
-  const TRAMOS = [   // [hasta, %, mínimo, máximo]
-    [300, null, 24, 24],
-    [600, 4.8, 27, 29],
-    [1200, 3.6, 33, 43],
-    [1800, 3.0, 43, 54],
-    [3000, 2.7, 54, 81],
-    [4500, 2.4, 81, 110],
-    [6000, 2.25, 110.01, 135],
+  const TRAMOS = [   // [hasta, %, mínimo]
+    [300, null, 24],
+    [600, 4.8, 27],
+    [1200, 3.6, 33],
+    [1800, 3.0, 43],
+    [3000, 2.7, 54],
+    [4500, 2.4, 81],
+    [6000, 2.25, 110.01],
   ];
-  const ESTUDIOS = {   // total máximo de la tabla (ya lleva el plus)
-    hogar: ["Estudio hogar", 42.5],
-    comunidad: ["Estudio comunidades", 66.5],
-    comercio: ["Estudio comercios", 66.5],
-    pyme: ["Estudio pymes", 114.5],
-  };
+  const SIN_VALORACION = 24;
   const r2 = n => Math.round(Number((n * 100).toFixed(6))) / 100;   // 8,925 → 8,93 (sin errores de coma flotante)
   const euros = n => (n ?? 0).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
 
-  // Devuelve { concepto, base } o null si hay que consultar (más de 6.000 €).
-  function calcular(valoracion, riesgo = "hogar") {
+  // Honorario sin plus: { concepto, honorario } o null si hay que consultar (más de 6.000 €).
+  function calcular(valoracion) {
     const v = Number(valoracion) || 0;
-    if (v <= 0) {
-      const [concepto, base] = ESTUDIOS[riesgo] || ESTUDIOS.hogar;
-      return { concepto, base };
-    }
+    if (v <= 0) return { concepto: "Sin valoración (mínimo)", honorario: SIN_VALORACION };
     const tramo = TRAMOS.find(t => v <= t[0]);
     if (!tramo) return null;
-    const [hasta, pct, min, max] = tramo;
-    const honorario = pct == null ? min : Math.min(max, Math.max(min, v * pct / 100));
-    return { concepto: `Valoración ${euros(v)} (tramo hasta ${hasta.toLocaleString("es-ES")} €)`, base: r2(honorario + PLUS) };
+    const [hasta, pct, min] = tramo;
+    const porcentaje = pct == null ? 0 : v * pct / 100;
+    const concepto = `Valoración ${euros(v)} · ` + (pct == null ? "fijo hasta 300 €"
+      : porcentaje < min ? `mínimo del tramo hasta ${hasta.toLocaleString("es-ES")} €`
+      : `${pct.toLocaleString("es-ES")} %`);
+    return { concepto, honorario: r2(Math.max(min, porcentaje)) };
   }
 
-  function minuta(valoracion, riesgo, baseManual) {
-    const c = baseManual != null ? { concepto: "Minuta a mano", base: r2(baseManual) } : calcular(valoracion, riesgo);
+  // presencial: la inspección fue «Visita presencial» → +6,50 €.
+  function minuta(valoracion, presencial, honorarioManual) {
+    const c = honorarioManual != null ? { concepto: "Honorario a mano", honorario: r2(honorarioManual) } : calcular(valoracion);
     if (!c) return null;
-    const iva = r2(c.base * IVA), irpf = r2(c.base * IRPF);
-    return { valoracion: Number(valoracion) || 0, riesgo, concepto: c.concepto, base: c.base, iva, irpf,
-      total: r2(c.base + iva - irpf), manual: baseManual != null };
+    const plus = presencial ? PLUS : 0;
+    const base = r2(c.honorario + plus);
+    const iva = r2(base * IVA), irpf = r2(base * IRPF);
+    return { valoracion: Number(valoracion) || 0, concepto: c.concepto, honorario: c.honorario, plus, base, iva, irpf,
+      total: r2(base + iva - irpf), manual: honorarioManual != null };
   }
+
+  const esPresencial = s => s.modalidad === "Visita presencial";
 
   // Apunta (o recalcula) la minuta de un siniestro, conservando lo ya facturado o cobrado.
-  function apuntar(s, valoracion, riesgo, baseManual) {
-    const m = minuta(valoracion, riesgo, baseManual);
+  function apuntar(s, valoracion, honorarioManual) {
+    const m = minuta(valoracion, esPresencial(s), honorarioManual);
     if (!m) return false;
     s.minuta = { ...(s.minuta || {}), ...m, fecha: s.minuta?.fecha || hoy() };
     return true;
@@ -188,5 +189,11 @@ const Honorarios = (() => {
     }
   }
 
-  return { calcular, minuta, apuntar, pintar, euros, ESTUDIOS };
+  // Si cambia el tipo de inspección, la minuta se recalcula (con o sin los 6,50 €).
+  function recalcular(s) {
+    if (!s.minuta) return;
+    apuntar(s, s.minuta.valoracion, s.minuta.manual ? s.minuta.honorario : undefined);
+  }
+
+  return { calcular, minuta, apuntar, recalcular, esPresencial, pintar, euros };
 })();

@@ -211,11 +211,10 @@ async function revisarInformes(todos) {
   if (cambio && !$("vista-lista").hidden) pintarLista();
 }
 // Cuando el PC termina el informe: pasa a «Informe hecho» y apunta la minuta con su valoración.
-const riesgoDe = s => s.encargo?.poliza?.riesgo || (/comunidad/i.test(s.encargo?.tomador || "") ? "comunidad" : "hogar");
 function alTerminar(s, e) {
   if (e.fase !== "hecho") return;
   Encargos.avanzar(s, "hecho");
-  if (!s.minuta && e.resultado) Honorarios.apuntar(s, e.resultado.valoracion, e.resultado.riesgo || riesgoDe(s));
+  if (!s.minuta && e.resultado) Honorarios.apuntar(s, e.resultado.valoracion);
 }
 
 const resumirEstado = e => ({
@@ -260,12 +259,14 @@ $("det-fecha").onchange = async () => {
 // Elegir cómo se ha hecho la inspección es el momento natural de pasarlo a «Visitados».
 $("det-modalidad").onchange = async () => {
   actual.modalidad = $("det-modalidad").value;
+  Honorarios.recalcular(actual);
   if (actual.modalidad && Encargos.avanzar(actual, "visitado")) {
     if (!actual.fechaVisita) $("det-fecha").value = actual.fechaVisita = hoy();
     aviso("Pasado a «Visitados» ✓");
   }
   await tocar();
   Encargos.pintarFicha(actual);
+  pintarMinuta();
 };
 
 // Aviso corto que desaparece solo.
@@ -285,18 +286,23 @@ function pintarMinuta() {
   $("bloque-minuta").hidden = !(actual.minuta || ["hecho", "enviado"].includes(est));
   const m = actual.minuta;
   $("min-valoracion").value = m ? String(m.valoracion).replace(".", ",") : "";
-  $("min-riesgo").value = m?.riesgo || riesgoDe(actual);
   $("resumen-minuta").textContent = m ? Honorarios.euros(m.total) : "";
   $("btn-minuta").textContent = m ? "Recalcular minuta" : "Apuntar minuta";
   calcularMinuta();
 }
 function calcularMinuta() {
-  const c = Honorarios.minuta(aNumero($("min-valoracion").value), $("min-riesgo").value);
+  const presencial = Honorarios.esPresencial(actual);
+  $("min-inspeccion").textContent = actual.modalidad
+    ? `${actual.modalidad}: ${presencial ? "se suman 6,50 €" : "sin los 6,50 €"}`
+    : "Elige arriba el «Tipo de inspección» (solo la visita presencial suma 6,50 €).";
+  const c = Honorarios.minuta(aNumero($("min-valoracion").value), presencial);
   const cont = $("min-calculo");
   cont.innerHTML = "";
   const fila = (k, v) => { const d = document.createElement("div"); d.innerHTML = "<span></span><b></b>"; d.children[0].textContent = k; d.children[1].textContent = v; cont.append(d); };
   if (!c) { fila("Más de 6.000 €", "Consultar: se pedirá la base a mano"); return; }
   fila("Concepto", c.concepto);
+  fila("Honorario", Honorarios.euros(c.honorario));
+  if (c.plus) fila("Visita presencial", "+" + Honorarios.euros(c.plus));
   fila("Base", Honorarios.euros(c.base));
   fila("IVA 21 %", Honorarios.euros(c.iva));
   fila("IRPF 15 %", "−" + Honorarios.euros(c.irpf));
@@ -305,14 +311,13 @@ function calcularMinuta() {
   if (actual.minuta?.cobrado) fila("Cobrada", fechaBonita(actual.minuta.cobrado));
 }
 $("min-valoracion").oninput = calcularMinuta;
-$("min-riesgo").onchange = calcularMinuta;
 $("btn-minuta").onclick = async () => {
-  const v = aNumero($("min-valoracion").value), r = $("min-riesgo").value;
-  let ok = Honorarios.apuntar(actual, v, r);
+  const v = aNumero($("min-valoracion").value);
+  let ok = Honorarios.apuntar(actual, v);
   if (!ok) {
-    const base = aNumero(prompt("Valoración de más de 6.000 €: ¿qué base de honorarios pongo (sin IVA)?"));
-    if (!base) return;
-    ok = Honorarios.apuntar(actual, v, r, base);
+    const h = aNumero(prompt("Valoración de más de 6.000 €: ¿qué honorario pongo (sin IVA ni los 6,50 €)?"));
+    if (!h) return;
+    ok = Honorarios.apuntar(actual, v, h);
   }
   await tocar();
   pintarMinuta();

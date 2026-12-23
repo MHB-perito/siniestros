@@ -3,7 +3,7 @@
 // El PC lee los correos de encargo y deja en Siniestros/<nº>_<dirección>/encargo.json:
 // { numero, compania, direccion, fechaEncargo, tomador, telefono, telefono2, direccionCompleta,
 //   descripcion, fechaOcurrencia, fechaDeclaracion, tipoSiniestro,
-//   poliza: { numero, producto, efecto, continente, contenido, franquicia, anioConstruccion, m2, riesgo },
+//   poliza: { numero, producto, efecto, continente, contenido, franquicia, anioConstruccion, m2 },
 //   avisos: ["…"], antecedentes: [{ numero, fecha, causa, resultado }], faltan: ["…"] }
 // La app lo importa y crea (o completa) la ficha en el iPhone.
 const Encargos = (() => {
