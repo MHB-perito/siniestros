@@ -103,6 +103,7 @@ async function pintarLista() {
     if (s.notas) chip("📝 Notas");
     const ei = s.estadoInforme || {};
     if (ei.nDudas && !ei.respondidas) chip(`❓ ${ei.nDudas} duda${ei.nDudas === 1 ? "" : "s"} del PC`, "dudas");
+    else if (ei.fase === "borrador" && !ei.revisionEnviada) chip("👀 Borrador para revisar", "dudas");
     else if (ei.fase === "hecho") chip("✅ Informe hecho", "ok");
     else if (s.informePedido) chip(`📄 Informe pedido ${fechaBonita(new Date(s.informePedido).toISOString().slice(0, 10))}`, "informe");
     if (Mediciones.hayAlgo(s)) chip("📏 Mediciones");
@@ -145,7 +146,8 @@ async function revisarInformes(todos) {
   if (cambio && !$("vista-lista").hidden) pintarLista();
 }
 const resumirEstado = e => ({
-  fase: e.fase, nDudas: e.dudas.length, respondidas: e.respondidas, word: e.word?.enlace || "", comprobado: Date.now(),
+  fase: e.fase, nDudas: (e.dudas || []).length, respondidas: !!e.respondidas, revisionEnviada: !!e.revisionEnviada,
+  word: e.word?.enlace || "", comprobado: Date.now(),
 });
 $("buscar").addEventListener("input", pintarLista);
 
@@ -342,11 +344,13 @@ async function sincronizar(conInforme = false) {
         actual.informePedido = Date.now();
         actual.estadoInforme = { fase: "pedido", nDudas: 0, respondidas: false, word: "" };
         actual.borradorRespuestas = {};
+        actual.ultimaRevision = "";
+        actual.borradorPdf = null;
         await tocar();
         ultimoEstado = null;
         pintarInforme();
         aviso(`Informe pedido ✓ (${fotos} y notas en Drive). El PC lo empezará en unos minutos; ` +
-          "si tiene dudas te preguntará en la app de Claude.");
+          "si tiene dudas te las preguntará aquí, y te enseñará el borrador antes de hacer el PDF.");
       } else {
         aviso(`Hecho ✓ ${fotos} y notas en Drive. En unos minutos estarán en la carpeta del PC.`);
       }
@@ -377,7 +381,9 @@ function pintarInforme() {
   if (caja.hidden) return;
   const dudas = ultimoEstado?.dudas || [];
   const pendientes = dudas.length > 0 && !ultimoEstado.respondidas;
-  caja.className = "informe" + (pendientes || (e?.nDudas && !e.respondidas) ? " dudas-pendientes" : e?.fase === "hecho" ? " hecho" : "");
+  const revisar = e?.fase === "borrador" && !e.revisionEnviada && !pendientes;
+  caja.className = "informe" + (pendientes || (e?.nDudas && !e.respondidas) ? " dudas-pendientes"
+    : revisar ? " revisar" : e?.fase === "hecho" ? " hecho" : "");
   let titulo, detalle = "";
   if (pendientes) {
     titulo = `❓ El PC tiene ${dudas.length} duda${dudas.length === 1 ? "" : "s"}`;
@@ -385,6 +391,16 @@ function pintarInforme() {
   } else if (e?.nDudas && !e.respondidas) {
     titulo = `❓ El PC tiene ${e.nDudas} duda${e.nDudas === 1 ? "" : "s"}`;
     detalle = "Pulsa «Comprobar» para verlas.";
+  } else if (revisar) {
+    titulo = "👀 Borrador listo para revisar";
+    detalle = actual.borradorPdf
+      ? "Ábrelo y revísalo. Luego escribe los cambios o pulsa «Está bien»."
+      : "Descargando el borrador… Si no aparece, pulsa «Comprobar».";
+  } else if (e?.fase === "borrador" && e.revisionEnviada) {
+    titulo = actual.ultimaRevision === "aprobar" ? "✅ Aprobado" : "📨 Cambios enviados";
+    detalle = actual.ultimaRevision === "aprobar"
+      ? "El PC está generando el PDF final (unos minutos)."
+      : "El PC aplicará los cambios y te mandará un borrador nuevo (unos minutos).";
   } else if (e?.fase === "hecho") {
     titulo = "✅ Informe hecho";
     detalle = "Está en la carpeta del siniestro del PC. No se ha enviado nada por correo.";
@@ -407,7 +423,10 @@ function pintarInforme() {
   const enlace = ultimoEstado?.word?.enlace || e?.word;
   $("btn-word").hidden = !(e?.fase === "hecho" && enlace);
   if (enlace) $("btn-word").href = enlace;
-  $("btn-pdf").hidden = !actual.informePdf;
+  $("btn-pdf").hidden = !(actual.informePdf && e?.fase === "hecho");
+  $("btn-borrador").hidden = !(revisar && actual.borradorPdf);
+  $("form-revision").hidden = !revisar;
+  if (revisar) $("revision-texto").value = actual.comentarioRevision || "";
   if (e?.fase === "hecho" && !actual.informePdf) $("informe-detalle").textContent += " El PDF aún no está en la carpeta.";
   pintarDudas(pendientes ? dudas : []);
 }
@@ -470,8 +489,17 @@ async function comprobarInforme(interactivo) {
     actual.estadoInforme = resumirEstado(e);
     await tocar();
     pintarInforme();
+    // El borrador para revisar se descarga en cuanto aparece (o cambia).
+    if (e.fase === "borrador" && e.borrador && actual.borradorPdf?.modificado !== e.borrador.modificado) {
+      $("informe-detalle").textContent = "Descargando el borrador…";
+      const blob = await Drive.descargar(e.borrador.id);
+      if (actual?.numero !== numero) return;
+      actual.borradorPdf = { blob, nombre: e.borrador.nombre, modificado: e.borrador.modificado };
+      await tocar();
+      pintarInforme();
+    }
     // El PDF del informe se guarda en el iPhone para verlo dentro de la app (también sin conexión).
-    if (e.pdf && actual.informePdf?.modificado !== e.pdf.modificado) {
+    if (e.fase === "hecho" && e.pdf && actual.informePdf?.modificado !== e.pdf.modificado) {
       $("informe-detalle").textContent = "Descargando el PDF del informe…";
       const blob = await Drive.descargar(e.pdf.id);
       if (actual?.numero !== numero) return;
@@ -514,11 +542,43 @@ $("form-dudas").onsubmit = async ev => {
   }
 };
 
-// ---------- Lector del PDF del informe ----------
+// ---------- Revisión del borrador ----------
+$("revision-texto").addEventListener("input", () => { actual.comentarioRevision = $("revision-texto").value; tocar(); });
+
+async function enviarRevision(accion) {
+  const comentarios = $("revision-texto").value.trim();
+  if (accion === "cambios" && !comentarios) { alert("Escribe qué quieres cambiar."); $("revision-texto").focus(); return; }
+  if (accion === "aprobar" && !confirm(comentarios
+    ? "Has escrito cambios. ¿Aprobar igualmente? Se aplicarán como retoques finales antes del PDF."
+    : "¿El borrador está bien? El PC generará el PDF final.")) return;
+  const botones = [$("btn-cambios"), $("btn-aprobar")];
+  botones.forEach(b => b.disabled = true);
+  try {
+    if (!Drive.hayPermiso()) { try { localStorage.setItem("tras-google", "revision-" + accion); } catch {} }
+    const ok = await Drive.enviarRevision(actual, carpeta(actual), accion, comentarios);
+    if (!ok) return;   // se ha ido a Google; al volver se envía sola
+    try { localStorage.removeItem("tras-google"); } catch {}
+    actual.ultimaRevision = accion;
+    actual.comentarioRevision = "";
+    actual.estadoInforme = { ...actual.estadoInforme, revisionEnviada: true, comprobado: Date.now() };
+    if (ultimoEstado) ultimoEstado = { ...ultimoEstado, revisionEnviada: true };
+    await tocar();
+    pintarInforme();
+  } catch (err) {
+    $("informe-detalle").textContent = "No se pudo enviar: " + err.message;
+  } finally {
+    botones.forEach(b => b.disabled = false);
+  }
+}
+$("form-revision").onsubmit = ev => { ev.preventDefault(); enviarRevision("cambios"); };
+$("btn-aprobar").onclick = () => enviarRevision("aprobar");
+
+// ---------- Lector de PDF (informe final y borrador) ----------
 let pdfjs = null;
 let pdfAbierto = 0;   // para cancelar el pintado si se cierra a medias
-$("btn-pdf").onclick = async () => {
-  const pdf = actual.informePdf;
+$("btn-pdf").onclick = () => abrirPdf(actual.informePdf);
+$("btn-borrador").onclick = () => abrirPdf(actual.borradorPdf);
+async function abrirPdf(pdf) {
   if (!pdf) return;
   const yo = ++pdfAbierto;
   const cont = $("pdf-paginas");
@@ -551,7 +611,7 @@ $("btn-pdf").onclick = async () => {
   } catch (err) {
     if (yo === pdfAbierto) cont.innerHTML = `<p>No se pudo abrir el PDF: ${err.message}</p>`;
   }
-};
+}
 $("btn-cerrar-pdf").onclick = () => {
   pdfAbierto++;
   $("pdf-paginas").innerHTML = "";   // libera la memoria de las páginas
@@ -648,6 +708,10 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) guard
   } catch {}
   if (vuelta.error) $("estado-sync").textContent = vuelta.error;
   else if (tras === "comprobar") comprobarInforme(true);
+  else if (tras?.startsWith("revision-")) {
+    await comprobarInforme(true);
+    if (!$("form-revision").hidden) enviarRevision(tras.slice(9));
+  }
   else if (tras === "responder") {
     await comprobarInforme(true);
     if (!$("form-dudas").hidden) $("form-dudas").requestSubmit();

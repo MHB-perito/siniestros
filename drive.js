@@ -198,7 +198,9 @@ const Drive = (() => {
     return r.text();
   }
 
-  // Devuelve { fase, dudas, respondidas, word } o null si no hay permiso (no redirige a Google).
+  //   INFORME_BORRADOR.txt + borrador_*.pdf  → borrador listo para que el perito lo revise;
+  //   la app contesta con revision.json { "accion": "cambios" | "aprobar", "comentarios": "…" }.
+  // Devuelve { fase, dudas, respondidas, revisionEnviada, word, pdf, borrador } o null si no hay permiso (no redirige a Google).
   async function estadoInforme(s, nombreCarpeta) {
     if (!token() || !navigator.onLine) return null;
     try {
@@ -207,12 +209,13 @@ const Drive = (() => {
       if (!carpeta) return { fase: "" };
       const archivos = await buscar(`'${carpeta}' in parents`, "id,name,webViewLink,modifiedTime");
       const hay = n => archivos.find(a => a.name.toLowerCase() === n.toLowerCase());
-      const ultimo = ext => archivos.filter(a => a.name.toLowerCase().endsWith(ext) && a.name.toLowerCase().startsWith("informe"))
+      const ultimo = (ext, prefijo = "informe") => archivos
+        .filter(a => a.name.toLowerCase().endsWith(ext) && a.name.toLowerCase().startsWith(prefijo))
         .sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))[0];
-      const word = ultimo(".docx"), pdf = ultimo(".pdf");
+      const word = ultimo(".docx"), pdf = ultimo(".pdf"), borrador = ultimo(".pdf", "borrador");
       // Un pedido nuevo manda sobre un informe hecho antes.
       const fase = hay("PEDIR_INFORME.txt") ? "pedido" : hay("INFORME_EN_CURSO.txt") ? "curso"
-        : hay("INFORME_HECHO.txt") ? "hecho" : "";
+        : hay("INFORME_BORRADOR.txt") ? "borrador" : hay("INFORME_HECHO.txt") ? "hecho" : "";
       let dudas = [];
       const fd = hay("dudas.json");
       if (fd) {
@@ -223,7 +226,8 @@ const Drive = (() => {
         } catch { dudas = [{ id: "1", pregunta: "El PC dejó dudas pero no se pueden leer. Míralas en la app de Claude." }]; }
       }
       return {
-        fase, dudas, respondidas: !!hay("respuestas.json"),
+        fase, dudas, respondidas: !!hay("respuestas.json"), revisionEnviada: !!hay("revision.json"),
+        borrador: borrador ? { id: borrador.id, nombre: borrador.name, modificado: borrador.modifiedTime } : null,
         word: word ? { id: word.id, enlace: word.webViewLink, nombre: word.name } : null,
         pdf: pdf ? { id: pdf.id, nombre: pdf.name, modificado: pdf.modifiedTime } : null,
       };
@@ -241,17 +245,21 @@ const Drive = (() => {
     return r.blob();
   }
 
-  async function responder(s, nombreCarpeta, respuestas) {
+  // Deja un .json en la carpeta del siniestro (lo sustituye si ya está). Sin permiso, se va a Google.
+  async function subirJson(s, nombreCarpeta, nombre, datos) {
     if (!token()) return pedirPermiso(s.numero);
     const raiz = await carpetaSiniestros();
     const carpeta = await carpetaDelSiniestro(raiz, nombreCarpeta, s.numero);
-    const contenido = JSON.stringify({ fecha: new Date().toISOString(), respuestas }, null, 2);
+    const contenido = JSON.stringify({ fecha: new Date().toISOString(), ...datos }, null, 2);
     const texto = new Blob([contenido], { type: "application/json" });
-    const hay = await buscar(`name = 'respuestas.json' and '${carpeta}' in parents`, "id");
+    const hay = await buscar(`name = '${nombre}' and '${carpeta}' in parents`, "id");
     if (hay[0]) await subir({}, texto, "application/json; charset=UTF-8", hay[0].id);
-    else await subir({ name: "respuestas.json", parents: [carpeta] }, texto, "application/json; charset=UTF-8");
+    else await subir({ name: nombre, parents: [carpeta] }, texto, "application/json; charset=UTF-8");
     return true;
   }
+  const responder = (s, nombreCarpeta, respuestas) => subirJson(s, nombreCarpeta, "respuestas.json", { respuestas });
+  const enviarRevision = (s, nombreCarpeta, accion, comentarios) =>
+    subirJson(s, nombreCarpeta, "revision.json", { accion, comentarios });
 
-  return { sincronizar, volverDeGoogle, estadoInforme, responder, descargar, hayPermiso, pedirPermiso };
+  return { sincronizar, volverDeGoogle, estadoInforme, responder, enviarRevision, descargar, hayPermiso, pedirPermiso };
 })();

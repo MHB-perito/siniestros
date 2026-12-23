@@ -348,3 +348,8 @@ a.btn-secundario { text-decoration: none; }
 }
 .lector-paginas canvas { width: 100%; height: auto; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.4); }
 .lector-paginas p { color: #fff; text-align: center; }
+
+/* Revisión del borrador */
+.informe.revisar { border: 2px solid var(--azul-vivo); }
+.revision label { display: block; margin: 12px 0 6px; font-weight: 600; }
+.revision textarea { box-shadow: none; background: var(--fondo); }

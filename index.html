@@ -69,6 +69,13 @@
       <div id="lista-dudas"></div>
       <button id="btn-responder" class="btn-primario grande ancho-total">Enviar respuestas al PC</button>
     </form>
+    <button id="btn-borrador" class="btn-primario grande ancho-total" hidden>👀 Ver borrador</button>
+    <form id="form-revision" class="revision" hidden>
+      <label for="revision-texto">¿Qué quieres cambiar?</label>
+      <textarea id="revision-texto" rows="4" placeholder="Escribe o dicta los cambios: «en la conclusión pon…», «quita la partida de…»"></textarea>
+      <button id="btn-cambios" class="btn-secundario grande ancho-total">✏️ Enviar cambios</button>
+      <button type="button" id="btn-aprobar" class="btn-sync grande ancho-total">✅ Está bien, generar PDF final</button>
+    </form>
     <button id="btn-pdf" class="btn-primario grande ancho-total" hidden>📄 Ver informe (PDF)</button>
     <a id="btn-word" class="btn-texto enlace-word" target="_blank" rel="noopener" hidden>Abrir el Word en Drive</a>
   </div>
