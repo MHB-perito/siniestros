@@ -79,6 +79,8 @@ const Encargos = (() => {
     if (p.contenido === 0) lista.push({ texto: "Contenido NO contratado.", grave: false });
     if (p.continente === 0) lista.push({ texto: "Continente NO contratado.", grave: false });
     if (p.franquicia > 0) lista.push({ texto: `Franquicia de ${Honorarios.euros(p.franquicia)}.`, grave: false });
+    const tiempo = Meteo.aviso(s);
+    if (tiempo) lista.push(tiempo);
     if (e.faltan?.length) lista.push({ texto: "Falta: " + e.faltan.join(", ") + ".", grave: false });
     return lista;
   }

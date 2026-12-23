@@ -127,6 +127,18 @@
     <div id="antecedentes"></div>
   </details>
 
+  <details class="seccion" data-seccion="meteo">
+    <summary><h3>🌦️ Tiempo ese día <span id="resumen-meteo" class="contador"></span></h3></summary>
+    <p class="subtitulo">Lluvia y rachas de viento en la zona del día anterior al siguiente. Orientativo (no es certificado AEMET).</p>
+    <label class="fecha-visita">Fecha del siniestro
+      <input id="meteo-fecha" type="date">
+    </label>
+    <button id="btn-meteo" class="btn-secundario grande ancho-total">Comprobar el tiempo</button>
+    <p id="estado-meteo" class="estado"></p>
+    <p id="meteo-lugar" class="carpeta"></p>
+    <div id="meteo-datos" class="datos"></div>
+  </details>
+
   <details id="bloque-minuta" class="seccion" data-seccion="minuta" hidden>
     <summary><h3>💶 Minuta <span id="resumen-minuta" class="contador"></span></h3></summary>
     <label class="fecha-visita">Valoración (€, sin IVA)
@@ -290,6 +302,7 @@
 <script src="mediciones.js"></script>
 <script src="croquis.js"></script>
 <script src="honorarios.js"></script>
+<script src="meteo.js"></script>
 <script src="encargos.js"></script>
 <script src="app.js"></script>
 </body>

@@ -245,6 +245,8 @@ async function abrir(numero) {
   resumenes();
   ultimoEstado = null;
   pintarInforme();
+  Meteo.pintar(actual);
+  $("estado-meteo").textContent = "";
   await Encargos.pintarFicha(actual);
   pintarMinuta();
   mostrar("vista-detalle");
@@ -268,6 +270,9 @@ $("det-modalidad").onchange = async () => {
   Encargos.pintarFicha(actual);
   pintarMinuta();
 };
+
+// Al cambiar el tipo de siniestro se revisan los avisos (p. ej., lluvia sin lluvia).
+$("tipo-siniestro").addEventListener("change", () => setTimeout(() => Encargos.pintarFicha(actual)));
 
 // Aviso corto que desaparece solo.
 function aviso(texto) {
@@ -455,6 +460,7 @@ async function sincronizar(conInforme = false) {
       ].filter(Boolean).join("\n"),
       Guion.texto(actual),
       Mediciones.texto(actual),
+      Meteo.texto(actual),
       actual.notas?.trim() ? `Notas:\n${actual.notas.trim()}` : "",
     ].filter(Boolean).join("\n\n") + "\n";
     const textos = { "notas.txt": notas };
