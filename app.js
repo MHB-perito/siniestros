@@ -62,23 +62,79 @@ function mostrar(vista) {
 // Para buscar sin importar mayúsculas ni tildes.
 const normal = t => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+// ---------- Secciones (menú de tres rayas) ----------
+let seccion = "pendientes";
+try { seccion = localStorage.getItem("seccion") || "pendientes"; } catch {}
+const TITULOS = { ...Object.fromEntries(Object.entries(Encargos.SECCIONES).map(([k, v]) => [k, v.titulo])),
+  facturacion: "Facturación", todos: "Todos los siniestros" };
+
+function abrirMenu(abierto) {
+  $("menu").classList.toggle("abierto", abierto);
+  $("menu-fondo").hidden = !abierto;
+}
+$("btn-menu").onclick = () => abrirMenu(true);
+$("menu-fondo").onclick = () => abrirMenu(false);
+document.querySelectorAll(".menu-op").forEach(b => b.onclick = () => {
+  seccion = b.dataset.seccion;
+  try { localStorage.setItem("seccion", seccion); } catch {}
+  $("buscar").value = "";
+  abrirMenu(false);
+  pintarLista();
+});
+
+// Orden: en pendientes, primero los citados por fecha de cita y luego los más antiguos.
+function ordenar(lista) {
+  if (seccion === "pendientes") return lista.sort((a, b) =>
+    (a.cita ? 0 : 1) - (b.cita ? 0 : 1) || (a.cita || "").localeCompare(b.cita || "") ||
+    Encargos.fechaDe(a).localeCompare(Encargos.fechaDe(b)));
+  return lista.sort((a, b) => b.actualizado - a.actualizado);
+}
+
+const citaBonita = c => {
+  if (!c) return "";
+  const d = new Date(c), h = hoy();
+  const dia = c.slice(0, 10) === h ? "Hoy" : fechaBonita(c.slice(0, 10));
+  return `${dia} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
+};
+
 let pintando = 0;   // al teclear rápido, solo vale la última búsqueda
 async function pintarLista() {
   const yo = ++pintando;
   const todos = (await DB.siniestros()).sort((a, b) => b.actualizado - a.actualizado);
+  // Contadores del menú
+  const cuenta = { todos: todos.length, facturacion: todos.filter(s => s.minuta && !s.minuta.cobrado).length };
+  for (const s of todos) { const k = Encargos.seccionDe(s); cuenta[k] = (cuenta[k] || 0) + 1; }
+  document.querySelectorAll(".menu-num").forEach(e => { e.textContent = cuenta[e.dataset.num] || ""; });
+  document.querySelectorAll(".menu-op").forEach(b => b.classList.toggle("activa", b.dataset.seccion === seccion));
+  $("titulo-seccion").textContent = TITULOS[seccion] || "PERITACIONES";
+  $("btn-volver").textContent = "‹ " + (TITULOS[seccion] || "Peritaciones");
+  $("barra-encargos").hidden = seccion !== "pendientes";
+
+  const facturando = seccion === "facturacion";
+  $("facturacion").hidden = !facturando;
+  $("lista").hidden = $("buscador").hidden = $("btn-nuevo").hidden = facturando;
+  if (facturando) {
+    $("lista-vacia").hidden = true;
+    $("resumen").textContent = "Minutas de los informes terminados";
+    await Honorarios.pintar();
+    return;
+  }
+
   const busca = normal($("buscar").value.trim());
-  const vistos = todos.filter(s => normal(`${s.numero} ${s.direccion} ${s.compania}`).includes(busca));
+  const deSeccion = seccion === "todos" ? todos : todos.filter(s => Encargos.seccionDe(s) === seccion);
+  const vistos = ordenar(deSeccion.filter(s =>
+    normal(`${s.numero} ${s.direccion} ${s.compania} ${s.encargo?.tomador || ""}`).includes(busca)));
   const fotosDe = {};
   for (const s of vistos) fotosDe[s.numero] = await DB.fotos(s.numero);
   if (yo !== pintando) return;
-  $("resumen").textContent = `${todos.length} siniestro${todos.length === 1 ? "" : "s"} en este iPhone`;
+  $("resumen").textContent = `${deSeccion.length} siniestro${deSeccion.length === 1 ? "" : "s"}`;
 
   const ul = $("lista");
   ul.innerHTML = "";
   $("lista-vacia").hidden = vistos.length > 0;
-  $("lista-vacia").textContent = todos.length
-    ? "Ningún siniestro coincide con la búsqueda."
-    : "Aún no hay siniestros. Pulsa «+ Nuevo» para crear uno.";
+  $("lista-vacia").textContent = deSeccion.length ? "Ningún siniestro coincide con la búsqueda."
+    : seccion === "pendientes" ? "No hay encargos pendientes. Pulsa «Buscar encargos nuevos» o «+ Nuevo»."
+    : "No hay siniestros en esta sección.";
 
   for (const s of vistos) {
     const fotos = fotosDe[s.numero];
@@ -89,13 +145,20 @@ async function pintarLista() {
       <div class="dir"></div><div class="meta"></div>`;
     li.querySelector(".num").textContent = s.numero;
     li.querySelector(".etiqueta").textContent = s.compania;
-    li.querySelector(".dir").textContent = s.direccion;
+    li.querySelector(".dir").textContent = s.direccion + (s.encargo?.tomador ? ` · ${s.encargo.tomador}` : "");
     const chip = (texto, clase = "") => {
       const c = document.createElement("span");
       c.className = `chip ${clase}`;
       c.textContent = texto;
       li.querySelector(".meta").appendChild(c);
     };
+    const est = Encargos.estadoDe(s);
+    if (seccion === "todos") chip(Encargos.NOMBRE[est]);
+    if (s.cita && ["pendiente", "citado"].includes(est)) chip(`🗓️ ${citaBonita(s.cita)}`, s.cita.slice(0, 10) === hoy() ? "dudas" : "informe");
+    if (["pendiente", "citado"].includes(est)) {
+      const d = Encargos.dias(Encargos.fechaDe(s));
+      chip(`⏱️ ${d} día${d === 1 ? "" : "s"}`, d > 7 ? "pendiente" : "");
+    }
     if (s.fechaVisita) chip(`📅 ${fechaBonita(s.fechaVisita)}`);
     if (s.modalidad) chip(s.modalidad);
     if (Guion.nombreTipo(s)) chip(Guion.nombreTipo(s));
@@ -138,13 +201,23 @@ async function revisarInformes(todos) {
       const nuevo = resumirEstado(e);
       const { comprobado: _a, ...n1 } = nuevo, { comprobado: _b, ...n0 } = fresco.estadoInforme || {};
       if (JSON.stringify(n1) !== JSON.stringify(n0)) {
-        await DB.guardarSiniestro({ ...fresco, estadoInforme: nuevo });
+        fresco.estadoInforme = nuevo;
+        alTerminar(fresco, e);
+        await DB.guardarSiniestro(fresco);
         cambio = true;
       }
     } catch {}
   }
   if (cambio && !$("vista-lista").hidden) pintarLista();
 }
+// Cuando el PC termina el informe: pasa a «Informe hecho» y apunta la minuta con su valoración.
+const riesgoDe = s => s.encargo?.poliza?.riesgo || (/comunidad/i.test(s.encargo?.tomador || "") ? "comunidad" : "hogar");
+function alTerminar(s, e) {
+  if (e.fase !== "hecho") return;
+  Encargos.avanzar(s, "hecho");
+  if (!s.minuta && e.resultado) Honorarios.apuntar(s, e.resultado.valoracion, e.resultado.riesgo || riesgoDe(s));
+}
+
 const resumirEstado = e => ({
   fase: e.fase, nDudas: (e.dudas || []).length, respondidas: !!e.respondidas, revisionEnviada: !!e.revisionEnviada,
   word: e.word?.enlace || "", comprobado: Date.now(),
@@ -173,6 +246,8 @@ async function abrir(numero) {
   resumenes();
   ultimoEstado = null;
   pintarInforme();
+  await Encargos.pintarFicha(actual);
+  pintarMinuta();
   mostrar("vista-detalle");
   if (actual.informePedido && (actual.estadoInforme?.fase !== "hecho" || !actual.informePdf)) comprobarInforme(false);
 }
@@ -182,9 +257,66 @@ $("det-fecha").onchange = async () => {
   actual.fechaVisita = $("det-fecha").value;
   await tocar();
 };
+// Elegir cómo se ha hecho la inspección es el momento natural de pasarlo a «Visitados».
 $("det-modalidad").onchange = async () => {
   actual.modalidad = $("det-modalidad").value;
+  if (actual.modalidad && Encargos.avanzar(actual, "visitado")) {
+    if (!actual.fechaVisita) $("det-fecha").value = actual.fechaVisita = hoy();
+    aviso("Pasado a «Visitados» ✓");
+  }
   await tocar();
+  Encargos.pintarFicha(actual);
+};
+
+// Aviso corto que desaparece solo.
+function aviso(texto) {
+  let t = document.querySelector(".toast");
+  if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.append(t); }
+  t.textContent = texto;
+  t.classList.add("visible");
+  clearTimeout(aviso.temporizador);
+  aviso.temporizador = setTimeout(() => t.classList.remove("visible"), 2500);
+}
+
+// ---------- Minuta del siniestro ----------
+const aNumero = t => parseFloat(String(t || "").replace(/\./g, "").replace(",", ".")) || 0;
+function pintarMinuta() {
+  const est = Encargos.estadoDe(actual);
+  $("bloque-minuta").hidden = !(actual.minuta || ["hecho", "enviado"].includes(est));
+  const m = actual.minuta;
+  $("min-valoracion").value = m ? String(m.valoracion).replace(".", ",") : "";
+  $("min-riesgo").value = m?.riesgo || riesgoDe(actual);
+  $("resumen-minuta").textContent = m ? Honorarios.euros(m.total) : "";
+  $("btn-minuta").textContent = m ? "Recalcular minuta" : "Apuntar minuta";
+  calcularMinuta();
+}
+function calcularMinuta() {
+  const c = Honorarios.minuta(aNumero($("min-valoracion").value), $("min-riesgo").value);
+  const cont = $("min-calculo");
+  cont.innerHTML = "";
+  const fila = (k, v) => { const d = document.createElement("div"); d.innerHTML = "<span></span><b></b>"; d.children[0].textContent = k; d.children[1].textContent = v; cont.append(d); };
+  if (!c) { fila("Más de 6.000 €", "Consultar: se pedirá la base a mano"); return; }
+  fila("Concepto", c.concepto);
+  fila("Base", Honorarios.euros(c.base));
+  fila("IVA 21 %", Honorarios.euros(c.iva));
+  fila("IRPF 15 %", "−" + Honorarios.euros(c.irpf));
+  fila("Total", Honorarios.euros(c.total));
+  if (actual.minuta?.facturado) fila("Facturada", fechaBonita(actual.minuta.facturado) + (actual.minuta.factura ? " · nº " + actual.minuta.factura : ""));
+  if (actual.minuta?.cobrado) fila("Cobrada", fechaBonita(actual.minuta.cobrado));
+}
+$("min-valoracion").oninput = calcularMinuta;
+$("min-riesgo").onchange = calcularMinuta;
+$("btn-minuta").onclick = async () => {
+  const v = aNumero($("min-valoracion").value), r = $("min-riesgo").value;
+  let ok = Honorarios.apuntar(actual, v, r);
+  if (!ok) {
+    const base = aNumero(prompt("Valoración de más de 6.000 €: ¿qué base de honorarios pongo (sin IVA)?"));
+    if (!base) return;
+    ok = Honorarios.apuntar(actual, v, r, base);
+  }
+  await tocar();
+  pintarMinuta();
+  aviso("Minuta apuntada ✓");
 };
 
 async function pintarGaleria() {
@@ -342,6 +474,7 @@ async function sincronizar(conInforme = false) {
       const fotos = `${r.fotos} foto${r.fotos === 1 ? "" : "s"} nueva${r.fotos === 1 ? "" : "s"}`;
       if (conInforme) {
         actual.informePedido = Date.now();
+        Encargos.avanzar(actual, "pedido");
         actual.estadoInforme = { fase: "pedido", nDudas: 0, respondidas: false, word: "" };
         actual.borradorRespuestas = {};
         actual.ultimaRevision = "";
@@ -487,7 +620,10 @@ async function comprobarInforme(interactivo) {
     }
     ultimoEstado = e;
     actual.estadoInforme = resumirEstado(e);
+    alTerminar(actual, e);
     await tocar();
+    Encargos.pintarFicha(actual);
+    pintarMinuta();
     pintarInforme();
     // El borrador para revisar se descarga en cuanto aparece (o cambia).
     if (e.fase === "borrador" && e.borrador && actual.borradorPdf?.modificado !== e.borrador.modificado) {
@@ -639,6 +775,8 @@ function abrirDialogo(s) {
   $("f-numero").value = s ? s.numero : "";
   $("f-compania").value = s ? s.compania : "Zurich";
   $("f-direccion").value = s ? s.direccion : "";
+  $("f-tomador").value = s?.encargo?.tomador || "";
+  $("f-telefono").value = s?.encargo?.telefono || "";
   $("f-error").textContent = "";
   $("btn-borrar-siniestro").hidden = !s;
   $("dialogo").showModal();
@@ -661,9 +799,11 @@ $("formulario").onsubmit = async e => {
   }
   const previo = editando ? await DB.siniestro(editando) : null;
   const s = {
-    ...(previo || { notas: "", creado: Date.now() }),
+    ...(previo || { notas: "", creado: Date.now(), estado: "pendiente" }),
     numero, direccion, compania: $("f-compania").value, actualizado: Date.now(),
   };
+  const tomador = $("f-tomador").value.trim(), telefono = $("f-telefono").value.trim();
+  if (tomador || telefono || s.encargo) s.encargo = { ...(s.encargo || {}), tomador, telefono };
   if (previo && numero !== editando) await DB.renombrarSiniestro(editando, s);
   else await DB.guardarSiniestro(s);
   $("dialogo").close();
@@ -694,10 +834,28 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 window.addEventListener("pagehide", guardarNotas);
 document.addEventListener("visibilitychange", () => { if (document.hidden) guardarNotas(); });
 
+// Encargos nuevos del PC: se buscan solos al abrir la app (si hay permiso de Drive) y con el botón.
+async function buscarEncargos(interactivo) {
+  const boton = $("btn-buscar-encargos");
+  boton.disabled = true;
+  try {
+    const n = await Encargos.importar(interactivo, t => { $("estado-encargos").textContent = t; });
+    if (n) await pintarLista();
+  } catch (e) {
+    $("estado-encargos").textContent = "No se pudo buscar: " + e.message;
+  } finally {
+    boton.disabled = false;
+  }
+}
+$("btn-buscar-encargos").onclick = () => buscarEncargos(true);
+
 (async () => {
   await pintarLista();
-  // Si volvemos de dar permiso en Google, seguimos con la sincronización que se quedó a medias.
+  // Si volvemos de dar permiso en Google, seguimos con lo que se quedó a medias.
   const vuelta = Drive.volverDeGoogle();
+  let trasEncargos = false;
+  try { trasEncargos = localStorage.getItem("tras-google") === "encargos"; if (trasEncargos) localStorage.removeItem("tras-google"); } catch {}
+  if (trasEncargos || !vuelta) buscarEncargos(trasEncargos);
   if (!vuelta?.numero || !await DB.siniestro(vuelta.numero)) return;
   await abrir(vuelta.numero);
   let conInforme = false, tras = null;

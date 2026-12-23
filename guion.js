@@ -254,5 +254,7 @@ const Guion = (() => {
 
   const nombreTipo = s => TIPOS[s.tipo]?.nombre || "";
 
-  return { pintar, texto, nombreTipo };
+  const existe = clave => !!TIPOS[clave];
+
+  return { pintar, texto, nombreTipo, existe };
 })();

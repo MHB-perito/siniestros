@@ -20,20 +20,39 @@
 <section id="vista-lista" class="vista">
   <header class="portada">
     <div class="portada-fila">
-      <div>
-        <h1>PERITACIONES</h1>
+      <button id="btn-menu" class="btn-menu" aria-label="Abrir menú">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="portada-titulo">
+        <h1 id="titulo-seccion">PERITACIONES</h1>
         <p id="resumen" class="resumen"></p>
       </div>
       <button id="btn-nuevo" class="btn-nuevo">+ Nuevo</button>
     </div>
-    <div class="buscador">
+    <div id="barra-encargos" class="barra-encargos" hidden>
+      <button id="btn-buscar-encargos" class="btn-texto">🔄 Buscar encargos nuevos</button>
+      <span id="estado-encargos" class="estado"></span>
+    </div>
+    <div id="buscador" class="buscador">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
       <input id="buscar" type="search" placeholder="Buscar nº, dirección o compañía" autocomplete="off" enterkeyhint="search">
     </div>
   </header>
   <ul id="lista" class="lista"></ul>
   <p id="lista-vacia" class="vacio" hidden></p>
+  <div id="facturacion" class="facturacion" hidden></div>
 </section>
+
+<!-- Menú lateral -->
+<div id="menu-fondo" class="menu-fondo" hidden></div>
+<nav id="menu" class="menu" aria-label="Secciones">
+  <p class="menu-marca">PERITACIONES</p>
+  <button class="menu-op" data-seccion="pendientes">📥 Pendientes de visita <span class="menu-num" data-num="pendientes"></span></button>
+  <button class="menu-op" data-seccion="visitados">🏠 Visitados <span class="menu-num" data-num="visitados"></span></button>
+  <button class="menu-op" data-seccion="enviados">📤 Enviados <span class="menu-num" data-num="enviados"></span></button>
+  <button class="menu-op" data-seccion="facturacion">💶 Facturación <span class="menu-num" data-num="facturacion"></span></button>
+  <button class="menu-op" data-seccion="todos">📋 Todos los siniestros <span class="menu-num" data-num="todos"></span></button>
+</nav>
 
 <!-- Detalle de un siniestro -->
 <section id="vista-detalle" class="vista" hidden>
@@ -57,7 +76,23 @@
       </select>
     </label>
     <p id="det-carpeta" class="carpeta"></p>
+    <p id="dias-encargo" class="carpeta"></p>
+    <div id="estados" class="estados"></div>
   </div>
+
+  <div class="contacto">
+    <p id="enc-tomador" class="tomador" hidden></p>
+    <div class="contacto-botones">
+      <a id="btn-llamar-asegurado" class="btn-secundario" hidden>📞 Llamar</a>
+      <a id="btn-whatsapp" class="btn-secundario" target="_blank" rel="noopener" hidden>💬 WhatsApp</a>
+      <a id="btn-mapa" class="btn-secundario" target="_blank" rel="noopener">🗺️ Cómo llegar</a>
+    </div>
+    <label class="fecha-visita">🗓️ Cita
+      <input id="det-cita" type="datetime-local">
+    </label>
+  </div>
+
+  <div id="avisos" class="avisos" hidden></div>
 
   <div id="informe" class="informe" hidden>
     <div class="informe-cab">
@@ -79,6 +114,35 @@
     <button id="btn-pdf" class="btn-primario grande ancho-total" hidden>📄 Ver informe (PDF)</button>
     <a id="btn-word" class="btn-texto enlace-word" target="_blank" rel="noopener" hidden>Abrir el Word en Drive</a>
   </div>
+
+  <details id="bloque-encargo" class="seccion" data-seccion="encargo" hidden>
+    <summary><h3>📨 Parte y póliza</h3></summary>
+    <p id="enc-descripcion" class="descripcion"></p>
+    <div id="enc-datos" class="datos"></div>
+  </details>
+
+  <details id="bloque-antecedentes" class="seccion" data-seccion="antecedentes" hidden>
+    <summary><h3>🔁 Antecedentes <span id="resumen-antecedentes" class="contador"></span></h3></summary>
+    <p class="subtitulo">Otros siniestros con la misma póliza, dirección o teléfono.</p>
+    <div id="antecedentes"></div>
+  </details>
+
+  <details id="bloque-minuta" class="seccion" data-seccion="minuta" hidden>
+    <summary><h3>💶 Minuta <span id="resumen-minuta" class="contador"></span></h3></summary>
+    <label class="fecha-visita">Valoración (€, sin IVA)
+      <input id="min-valoracion" type="text" inputmode="decimal" placeholder="0 = sin valoración">
+    </label>
+    <label class="fecha-visita">Riesgo
+      <select id="min-riesgo">
+        <option value="hogar">Hogar</option>
+        <option value="comunidad">Comunidad</option>
+        <option value="comercio">Comercio</option>
+        <option value="pyme">Pyme</option>
+      </select>
+    </label>
+    <div id="min-calculo" class="datos"></div>
+    <button id="btn-minuta" class="btn-primario grande ancho-total">Apuntar minuta</button>
+  </details>
 
   <details class="seccion" data-seccion="fotos" open>
     <summary><h3>📷 Fotos <span id="num-fotos" class="contador"></span></h3></summary>
@@ -212,6 +276,12 @@
     <label>Dirección
       <input id="f-direccion" required autocomplete="off">
     </label>
+    <label>Tomador / asegurado
+      <input id="f-tomador" autocomplete="off">
+    </label>
+    <label>Teléfono
+      <input id="f-telefono" type="tel" autocomplete="off">
+    </label>
     <p id="f-error" class="error"></p>
     <div class="dialogo-botones">
       <button type="button" id="btn-borrar-siniestro" class="btn-peligro" hidden>Borrar</button>
@@ -226,6 +296,8 @@
 <script src="guion.js"></script>
 <script src="mediciones.js"></script>
 <script src="croquis.js"></script>
+<script src="honorarios.js"></script>
+<script src="encargos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

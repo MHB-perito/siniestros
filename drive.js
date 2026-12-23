@@ -227,6 +227,7 @@ const Drive = (() => {
       }
       return {
         fase, dudas, respondidas: !!hay("respuestas.json"), revisionEnviada: !!hay("revision.json"),
+        resultado: hay("resultado.json") ? await leerJson(hay("resultado.json").id).catch(() => null) : null,
         borrador: borrador ? { id: borrador.id, nombre: borrador.name, modificado: borrador.modifiedTime } : null,
         word: word ? { id: word.id, enlace: word.webViewLink, nombre: word.name } : null,
         pdf: pdf ? { id: pdf.id, nombre: pdf.name, modificado: pdf.modifiedTime } : null,
@@ -261,5 +262,37 @@ const Drive = (() => {
   const enviarRevision = (s, nombreCarpeta, accion, comentarios) =>
     subirJson(s, nombreCarpeta, "revision.json", { accion, comentarios });
 
-  return { sincronizar, volverDeGoogle, estadoInforme, responder, enviarRevision, descargar, hayPermiso, pedirPermiso };
+  // ---------- Encargos que crea el PC (encargo.json en cada carpeta de Siniestros) ----------
+  async function buscarTodos(q, campos) {
+    const todos = [];
+    let pagina = "";
+    do {
+      const p = new URLSearchParams({ q: q + " and trashed = false", fields: `nextPageToken,files(${campos})`, pageSize: "1000" });
+      if (pagina) p.set("pageToken", pagina);
+      const r = await llamar(`${API}/files?${p}`);
+      todos.push(...r.files);
+      pagina = r.nextPageToken || "";
+    } while (pagina);
+    return todos;
+  }
+
+  // Devuelve [{ carpeta, id, modificado }] de los encargo.json que cuelgan de Siniestros, o null sin permiso.
+  async function encargos() {
+    if (!token() || !navigator.onLine) return null;
+    try {
+      const raiz = await carpetaSiniestros();
+      const carpetas = new Map((await buscarTodos(`'${raiz}' in parents and mimeType = '${CARPETA}'`, "id,name"))
+        .map(c => [c.id, c.name]));
+      const archivos = await buscarTodos("name = 'encargo.json'", "id,parents,modifiedTime");
+      return archivos.filter(a => a.parents?.some(p => carpetas.has(p)))
+        .map(a => ({ carpeta: carpetas.get(a.parents.find(p => carpetas.has(p))), id: a.id, modificado: a.modifiedTime }));
+    } catch (e) {
+      if (e instanceof SinPermiso) return null;
+      throw e;
+    }
+  }
+  const leerJson = async id => JSON.parse((await leerTexto(id)).replace(/^\uFEFF/, ""));
+
+  return { sincronizar, volverDeGoogle, estadoInforme, responder, enviarRevision, descargar, hayPermiso, pedirPermiso,
+    encargos, leerJson };
 })();
